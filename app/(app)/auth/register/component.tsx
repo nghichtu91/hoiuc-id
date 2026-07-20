@@ -274,6 +274,154 @@ export default function RegisterPage() {
     return `${d}/${m}/${match[3]}`;
   };
 
+  function cleanDateInput(input: string): string {
+    let result = '';
+    let slashCount = 0;
+
+    for (const character of input) {
+      if (/\d/.test(character)) {
+        result += character;
+      } else if (character === '/' && slashCount < 2) {
+        result += '/';
+        slashCount++;
+      }
+    }
+
+    return result.slice(0, 10);
+  }
+
+  function autoFormatDate(input: string, isDeleting = false): string {
+    const cleaned = cleanDateInput(input);
+
+    // Khi xóa: không format lại
+    if (isDeleting) {
+      return cleaned;
+    }
+
+    // Input đang có dấu /
+    // Ví dụ: 9//2026 hoặc 09/7/2026
+    if (cleaned.includes('/')) {
+      return formatDateWithSlash(cleaned);
+    }
+
+    // Input chỉ chứa số
+    return formatDateDigits(cleaned);
+  }
+
+  function formatDateWithSlash(input: string): string {
+    const slashCount = (input.match(/\//g) ?? []).length;
+    const parts = input.split('/');
+
+    let day = (parts[0] ?? '').slice(0, 2);
+    let month = (parts[1] ?? '').slice(0, 2);
+    const year = (parts[2] ?? '').slice(0, 4);
+
+    let hasDaySlash = slashCount >= 1;
+    let hasMonthSlash = slashCount >= 2;
+
+    // 9 => 09/
+    // 2/ => 02/
+    if (day.length === 1 && (Number(day) >= 4 || hasDaySlash)) {
+      day = day.padStart(2, '0');
+      hasDaySlash = true;
+    }
+
+    // Đủ 2 số ngày thì tự thêm /
+    if (day.length === 2) {
+      hasDaySlash = true;
+    }
+
+    // 09/7 => 09/07/
+    // 09/1/ => 09/01/
+    if (month.length === 1 && (Number(month) >= 2 || hasMonthSlash)) {
+      month = month.padStart(2, '0');
+      hasMonthSlash = true;
+    }
+
+    // Đủ 2 số tháng thì tự thêm /
+    if (month.length === 2) {
+      hasMonthSlash = true;
+    }
+
+    let result = day;
+
+    if (hasDaySlash) {
+      result += `/${month}`;
+    }
+
+    if (hasMonthSlash) {
+      result += `/${year}`;
+    }
+
+    return result.slice(0, 10);
+  }
+
+  function formatDateDigits(input: string): string {
+    const digits = input.replace(/\D/g, '').slice(0, 8);
+
+    if (!digits) {
+      return '';
+    }
+
+    let day: string;
+
+    const firstDayDigit = Number(digits[0]);
+
+    // Nhập 4-9: chắc chắn là ngày một chữ số
+    if (firstDayDigit >= 4) {
+      day = `0${digits[0]}`;
+
+      return formatMonthAndYear(day, digits.slice(1));
+    }
+
+    if (digits.length === 1) {
+      return digits;
+    }
+
+    day = digits.slice(0, 2);
+
+    // Ví dụ 39: hiểu là ngày 03, tháng bắt đầu bằng 9
+    if (Number(day) > 31) {
+      day = `0${digits[0]}`;
+
+      return formatMonthAndYear(day, digits.slice(1));
+    }
+
+    return formatMonthAndYear(day, digits.slice(2));
+  }
+
+  function formatMonthAndYear(day: string, remaining: string): string {
+    if (!remaining) {
+      return `${day}/`;
+    }
+
+    const firstMonthDigit = Number(remaining[0]);
+
+    // Nhập tháng 2-9: chắc chắn là tháng một chữ số
+    if (firstMonthDigit >= 2) {
+      const month = `0${remaining[0]}`;
+      const year = remaining.slice(1, 5);
+
+      return `${day}/${month}/${year}`;
+    }
+
+    if (remaining.length === 1) {
+      return `${day}/${remaining}`;
+    }
+
+    let month = remaining.slice(0, 2);
+    let yearStart = 2;
+
+    if (Number(month) > 12) {
+      month = `0${remaining[0]}`;
+      yearStart = 1;
+    }
+
+    const year = remaining.slice(yearStart, yearStart + 4);
+
+    return `${day}/${month}/${year}`;
+  }
+
   return (
     <div className="my-6 w-full flex flex-col sm:max-w-md grid gap gap-4 bg-white shadow p-5 rounded-lg">
       <div>
@@ -361,9 +509,18 @@ export default function RegisterPage() {
                         size="md"
                         placeholder="Ngày/tháng/năm"
                         {...field}
-                        onChange={(e) =>
-                          field.onChange(formatDate(e.target.value))
-                        }
+                        onChange={(e) => {
+                          const nativeEvent = e.nativeEvent as InputEvent;
+
+                          const isDeleting =
+                            nativeEvent.inputType?.startsWith('delete');
+
+                          const formattedValue = autoFormatDate(
+                            e.target.value,
+                            isDeleting,
+                          );
+                          field.onChange(formatDate(formattedValue));
+                        }}
                         onBlur={(e) =>
                           field.onChange(normalizeDate(e.target.value))
                         }
